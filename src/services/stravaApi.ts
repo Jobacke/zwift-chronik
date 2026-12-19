@@ -113,12 +113,18 @@ export function startStravaOAuth(clientId: string, clientSecret: string): void {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
     localStorage.setItem(OAUTH_NONCE_KEY, nonce);
-    const redirectUri = window.location.origin + window.location.pathname;
+    // Strava erlaubt pro API-App nur eine Callback-Domain (analytics.vjbackhaus.de).
+    // Auf zwift.vjbackhaus.de nutzen wir daher analytics.vjbackhaus.de als Relay mit state="zwift.<nonce>".
+    const isProductionZwift = window.location.hostname === 'zwift.vjbackhaus.de';
+    const redirectUri = isProductionZwift
+      ? 'https://analytics.vjbackhaus.de/'
+      : window.location.origin + window.location.pathname;
+    const state = isProductionZwift ? `zwift.${nonce}` : nonce;
     const url = `https://www.strava.com/oauth/authorize?client_id=${encodeURIComponent(
       cid
     )}&response_type=code&redirect_uri=${encodeURIComponent(
       redirectUri
-    )}&approval_prompt=auto&scope=read,activity:read_all&state=${encodeURIComponent(nonce)}`;
+    )}&approval_prompt=auto&scope=read,activity:read_all&state=${encodeURIComponent(state)}`;
     window.location.href = url;
   } catch {
     throw new Error('Strava OAuth konnte nicht gestartet werden.');
@@ -129,7 +135,8 @@ export function consumeOAuthNonce(state: string | null): boolean {
   try {
     const expected = localStorage.getItem(OAUTH_NONCE_KEY);
     localStorage.removeItem(OAUTH_NONCE_KEY);
-    return Boolean(state && expected && state === expected);
+    const normalized = String(state || '').replace(/^zwift\./, '');
+    return Boolean(normalized && expected && normalized === expected);
   } catch {
     return false;
   }

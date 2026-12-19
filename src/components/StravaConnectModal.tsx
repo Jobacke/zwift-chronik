@@ -145,10 +145,10 @@ export const StravaConnectModal: React.FC<Props> = ({
             />
           </label>
           <p className="text-[11px] text-slate-400">
-            Hinweis: In deiner Strava-API-App muss als Authorization Callback Domain{' '}
-            <code className="text-slate-200">vjbackhaus.de</code> (oder{' '}
-            <code className="text-slate-200">zwift.vjbackhaus.de</code>) eingetragen sein. Das Secret
-            wird ausschließlich lokal im Browser gespeichert.
+            Hinweis: Die Anmeldung nutzt automatisch die bereits registrierte Strava-Callback-Domain{' '}
+            <code className="text-slate-200">analytics.vjbackhaus.de</code> als sicheres Relay zurück zu{' '}
+            <code className="text-slate-200">zwift.vjbackhaus.de</code>. Das Secret wird ausschließlich
+            lokal im Browser gespeichert.
           </p>
 
           {error && (
