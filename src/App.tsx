@@ -164,12 +164,14 @@ export default function App() {
     [filteredRides, weightKg]
   );
 
-  const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
-    { key: 'overview', label: 'Übersicht & Perioden', icon: <BarChart3 className="h-4 w-4" /> },
-    { key: 'explorer', label: 'Parameter & Muster', icon: <Sliders className="h-4 w-4" /> },
-    { key: 'records', label: 'Bestwerte & Vergleich', icon: <Award className="h-4 w-4" /> },
-    { key: 'table', label: 'Fahrten-Chronik', icon: <List className="h-4 w-4" /> },
+  const tabs: { key: TabKey; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
+    { key: 'overview', label: 'Übersicht & Perioden', mobileLabel: 'Übersicht', icon: <BarChart3 className="h-4 w-4 shrink-0" /> },
+    { key: 'explorer', label: 'Parameter & Muster', mobileLabel: 'Parameter', icon: <Sliders className="h-4 w-4 shrink-0" /> },
+    { key: 'records', label: 'Bestwerte & Vergleich', mobileLabel: 'Bestwerte', icon: <Award className="h-4 w-4 shrink-0" /> },
+    { key: 'table', label: 'Fahrten-Chronik', mobileLabel: 'Chronik', icon: <List className="h-4 w-4 shrink-0" /> },
   ];
+
+  const shortAthleteName = auth?.athleteName ? auth.athleteName.split(' ')[0] : 'Strava';
 
   const isInsideFreizeitBoard =
     typeof window !== 'undefined' &&
@@ -191,72 +193,122 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-ink-950/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            {isInsideFreizeitBoard && (
-              <a
-                href="../"
-                onClick={handleBackToFreizeit}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-white/30 hover:bg-white/[0.12] hover:text-white"
-                title="Zurück zum Freizeit-Board"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                <span>Freizeit</span>
-              </a>
-            )}
-            <img
-              src="./apple-touch-icon.png?v=1.0.4"
-              alt="Rennrad-Chronik Icon"
-              className="h-10 w-10 shrink-0 rounded-2xl border border-white/10 shadow-lg shadow-strava-500/20 object-cover"
-            />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-base sm:text-lg font-bold tracking-tight text-white">
-                  {APP_NAME}
-                </h1>
+      {/* Header mit sauberer iOS Safe-Area (2-zeilig kompakt auf iPhone, 1-zeilig auf Desktop) */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-ink-950/92 backdrop-blur-xl safe-header">
+        <div className="mx-auto max-w-7xl px-3.5 sm:px-6">
+          {/* Desktop (sm+): 1-zeilig | Mobile (<sm): obere Aktionsleiste + darunter Titelzeile */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            {/* Mobile Zeile 1: ‹ Freizeit links, Sync & Strava rechts */}
+            <div className="flex items-center justify-between gap-2 sm:hidden">
+              {isInsideFreizeitBoard ? (
+                <a
+                  href="../"
+                  onClick={handleBackToFreizeit}
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-white/15 bg-white/[0.07] px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition active:scale-95"
+                  title="Zurück zum Freizeit-Board"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Freizeit</span>
+                </a>
+              ) : (
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Strava · Radsport
+                </span>
+              )}
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                {auth && (
+                  <button
+                    type="button"
+                    onClick={syncFromStrava}
+                    disabled={syncing}
+                    className="chip px-2.5 py-1.5"
+                    title="Strava-Daten jetzt aktualisieren"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 text-cyan-300 ${syncing ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => window.dispatchEvent(new Event('zwift-chronik-check-update'))}
-                  title="Klicken zum Prüfen auf neue Versionen"
-                  className="rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 transition hover:border-strava-400/50 hover:text-white num"
+                  onClick={() => setConnectOpen(true)}
+                  className={`chip whitespace-nowrap px-2.5 py-1.5 ${
+                    auth
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                      : 'border-strava-500/50 bg-strava-500/20 text-orange-100'
+                  }`}
                 >
-                  {APP_VERSION}
+                  <Link2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>{auth ? shortAthleteName : 'Strava'}</span>
                 </button>
               </div>
-              <p className="hidden sm:block text-xs text-slate-400">
-                Parameter-, Kadenz-, Puls- &amp; Leistungs-Chronik für Rennrad &amp; Zwift
-              </p>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            {auth && (
+            {/* Titelblock (Mobile Zeile 2 · Desktop links) */}
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              {isInsideFreizeitBoard && (
+                <a
+                  href="../"
+                  onClick={handleBackToFreizeit}
+                  className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-white/[0.07] px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-white/30 hover:bg-white/[0.12] hover:text-white"
+                  title="Zurück zum Freizeit-Board"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Freizeit</span>
+                </a>
+              )}
+              <img
+                src="./apple-touch-icon.png?v=1.0.5"
+                alt="Rennrad-Chronik Icon"
+                className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-xl sm:rounded-2xl border border-white/10 shadow-lg shadow-strava-500/20 object-cover"
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="truncate text-base sm:text-lg font-bold tracking-tight text-white">
+                    {APP_NAME}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new Event('zwift-chronik-check-update'))}
+                    title="Klicken zum Prüfen auf neue Versionen"
+                    className="shrink-0 rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 transition hover:border-strava-400/50 hover:text-white num"
+                  >
+                    {APP_VERSION}
+                  </button>
+                </div>
+                <p className="hidden sm:block text-xs text-slate-400">
+                  Parameter-, Kadenz-, Puls- &amp; Leistungs-Chronik für Rennrad &amp; Zwift
+                </p>
+              </div>
+            </div>
+
+            {/* Desktop Aktionen rechts */}
+            <div className="hidden sm:flex shrink-0 items-center gap-2">
+              {auth && (
+                <button
+                  type="button"
+                  onClick={syncFromStrava}
+                  disabled={syncing}
+                  className="chip"
+                  title="Strava-Daten jetzt aktualisieren"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 text-cyan-300 ${syncing ? 'animate-spin' : ''}`} />
+                  <span>{syncing ? 'Synchronisiere …' : 'Sync'}</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={syncFromStrava}
-                disabled={syncing}
-                className="chip"
-                title="Strava-Daten jetzt aktualisieren"
+                onClick={() => setConnectOpen(true)}
+                className={`chip whitespace-nowrap ${
+                  auth
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                    : 'border-strava-500/50 bg-strava-500/20 text-orange-100'
+                }`}
               >
-                <RefreshCw className={`h-3.5 w-3.5 text-cyan-300 ${syncing ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">{syncing ? 'Synchronisiere …' : 'Sync'}</span>
+                <Link2 className="h-3.5 w-3.5 shrink-0" />
+                <span>{auth ? auth.athleteName || 'Strava aktiv' : 'Strava verbinden'}</span>
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setConnectOpen(true)}
-              className={`chip ${
-                auth
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                  : 'border-strava-500/50 bg-strava-500/20 text-orange-100'
-              }`}
-            >
-              <Link2 className="h-3.5 w-3.5" />
-              <span>{auth ? auth.athleteName || 'Strava aktiv' : 'Strava verbinden'}</span>
-            </button>
+            </div>
           </div>
         </div>
       </header>
@@ -297,21 +349,22 @@ export default function App() {
           filteredCount={filteredRides.length}
         />
 
-        {/* Navigations-Tabs */}
-        <nav className="flex flex-wrap gap-2">
+        {/* Navigations-Tabs (2x2 Grid auf iPhone, Flex-Leiste auf Desktop) */}
+        <nav className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {tabs.map((t) => (
             <button
               key={t.key}
               type="button"
               onClick={() => setActiveTab(t.key)}
-              className={`inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs sm:text-sm font-semibold transition ${
+              className={`inline-flex items-center justify-center sm:justify-start gap-2 rounded-2xl border px-3 py-2.5 sm:px-4 text-xs sm:text-sm font-semibold transition ${
                 activeTab === t.key
                   ? 'border-strava-500/60 bg-strava-500/20 text-white shadow-lg shadow-strava-500/10'
                   : 'border-white/[0.07] bg-white/[0.03] text-slate-400 hover:bg-white/[0.07] hover:text-white'
               }`}
             >
               {t.icon}
-              {t.label}
+              <span className="sm:hidden">{t.mobileLabel}</span>
+              <span className="hidden sm:inline">{t.label}</span>
             </button>
           ))}
         </nav>
@@ -341,8 +394,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer mit sichtbarer Versionsnummer */}
-      <footer className="mt-8 border-t border-white/[0.06] bg-black/25">
+      {/* Footer mit sichtbarer Versionsnummer & Safe-Area */}
+      <footer className="mt-8 border-t border-white/[0.06] bg-black/25 safe-footer">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-slate-300">{APP_NAME}</span>

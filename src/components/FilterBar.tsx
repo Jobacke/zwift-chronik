@@ -61,33 +61,33 @@ export const FilterBar: React.FC<Props> = ({ filter, onChange, totalCount, filte
     JSON.stringify(filter) !== JSON.stringify(DEFAULT_FILTER_STATE);
 
   return (
-    <section className="surface p-4 sm:p-5 space-y-4">
-      {/* Zeile 1: Zeitraum + Umgebung */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+    <section className="surface p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+      {/* Zeile 1: Zeitraum (horizontal scrollbar auf iPhone) + Umgebung */}
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap sm:overflow-visible">
+          <span className="mr-0.5 inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             <Calendar className="h-3.5 w-3.5 text-strava-400" />
-            Zeitraum
+            <span className="hidden sm:inline">Zeitraum</span>
           </span>
           {DATE_PRESETS.map((p) => (
             <button
               key={p.value}
               type="button"
               onClick={() => patch({ datePreset: p.value })}
-              className={`chip ${filter.datePreset === p.value ? 'chip-active' : ''}`}
+              className={`chip shrink-0 whitespace-nowrap ${filter.datePreset === p.value ? 'chip-active' : ''}`}
             >
               {p.label}
             </button>
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
           {ENV_OPTIONS.map((opt) => (
             <button
               key={opt.value}
               type="button"
               onClick={() => patch({ environment: opt.value })}
-              className={`chip ${filter.environment === opt.value ? 'chip-active' : ''}`}
+              className={`chip justify-center whitespace-nowrap ${filter.environment === opt.value ? 'chip-active' : ''}`}
             >
               {opt.label}
             </button>
