@@ -1,13 +1,21 @@
 import React, { useState } from 'react';
-import { CheckCircle2, KeyRound, LogOut, Upload, X } from 'lucide-react';
+import { CheckCircle2, Cloud, CloudDownload, CloudUpload, KeyRound, LogOut, Upload, X } from 'lucide-react';
 import {
   clearStravaAuth,
   DEFAULT_STRAVA_CLIENT_ID,
   getStoredTempCredentials,
   parseImportedJson,
+  saveStravaConfig,
   startStravaOAuth,
   StravaAuthConfig,
 } from '../services/stravaApi';
+import {
+  deleteStravaAuthFromCloud,
+  getCloudSyncPassword,
+  pullStravaAuthFromCloud,
+  pushStravaAuthToCloud,
+  setCloudSyncPassword,
+} from '../services/cloudAuthSync';
 import { StravaActivity } from '../types/chronik';
 
 interface Props {
@@ -17,6 +25,7 @@ interface Props {
   weightKg: number;
   onWeightChange: (kg: number) => void;
   onImportActivities: (activities: StravaActivity[]) => void;
+  onCloudAuthLoaded: (config: StravaAuthConfig) => void;
   onDisconnected: () => void;
 }
 
@@ -27,11 +36,15 @@ export const StravaConnectModal: React.FC<Props> = ({
   weightKg,
   onWeightChange,
   onImportActivities,
+  onCloudAuthLoaded,
   onDisconnected,
 }) => {
   const temp = getStoredTempCredentials();
   const [clientId, setClientId] = useState(auth?.clientId || temp.clientId || DEFAULT_STRAVA_CLIENT_ID);
   const [clientSecret, setClientSecret] = useState(auth?.clientSecret || temp.clientSecret || '');
+  const [syncPassword, setSyncPassword] = useState(() => getCloudSyncPassword());
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudMsg, setCloudMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importMsg, setImportMsg] = useState<string | null>(null);
 
@@ -44,10 +57,67 @@ export const StravaConnectModal: React.FC<Props> = ({
       setError('Bitte Client ID und Client Secret aus deinen Strava API-Einstellungen eingeben.');
       return;
     }
+    if (syncPassword.trim()) {
+      setCloudSyncPassword(syncPassword.trim());
+    }
     try {
       startStravaOAuth(clientId, clientSecret);
     } catch (err: any) {
       setError(err?.message || 'Verbindung konnte nicht gestartet werden.');
+    }
+  };
+
+  const handleCloudSave = async () => {
+    setCloudMsg(null);
+    if (!auth) {
+      setCloudMsg({ text: 'Bitte zuerst einmalig mit Strava verbinden.', ok: false });
+      return;
+    }
+    if (!syncPassword.trim()) {
+      setCloudMsg({ text: 'Bitte dein Cloud-Sync-Passwort eingeben.', ok: false });
+      return;
+    }
+    setCloudBusy(true);
+    setCloudSyncPassword(syncPassword.trim());
+    const ok = await pushStravaAuthToCloud(auth, syncPassword.trim());
+    setCloudBusy(false);
+    setCloudMsg(
+      ok
+        ? {
+            text: 'Strava-Verknüpfung AES-256-verschlüsselt in deinem Cloud-Tresor gesichert! Auf iPhone/iPad reicht ab jetzt das Sync-Passwort.',
+            ok: true,
+          }
+        : { text: 'Cloud-Anmeldung fehlgeschlagen – bitte Sync-Passwort prüfen.', ok: false }
+    );
+  };
+
+  const handleCloudLoad = async () => {
+    setCloudMsg(null);
+    if (!syncPassword.trim()) {
+      setCloudMsg({ text: 'Bitte dein Cloud-Sync-Passwort eingeben.', ok: false });
+      return;
+    }
+    setCloudBusy(true);
+    setCloudSyncPassword(syncPassword.trim());
+    const res = await pullStravaAuthFromCloud(syncPassword.trim());
+    setCloudBusy(false);
+
+    if (res.status === 'ok') {
+      saveStravaConfig(res.config, true);
+      onCloudAuthLoaded(res.config);
+      setCloudMsg({
+        text: `Strava-Verknüpfung (${res.config.athleteName || 'Athlet'}) geladen – synchronisiere Fahrten …`,
+        ok: true,
+      });
+    } else if (res.status === 'empty') {
+      setCloudMsg({
+        text: 'Im Cloud-Tresor liegt noch keine Strava-Verknüpfung. Bitte zuerst auf einem verbundenen Gerät auf „In Cloud sichern“ tippen.',
+        ok: false,
+      });
+    } else if (res.status === 'auth_error') {
+      setCloudMsg({ text: 'Sync-Passwort nicht korrekt – bitte prüfen.', ok: false });
+    } else {
+      setCloudMsg({ text: 'Cloud-Tresor konnte nicht gelesen werden.', ok: false });
     }
   };
 
@@ -70,7 +140,10 @@ export const StravaConnectModal: React.FC<Props> = ({
     }
   };
 
-  const handleDisconnect = () => {
+  const handleDisconnect = async () => {
+    if (getCloudSyncPassword()) {
+      await deleteStravaAuthFromCloud();
+    }
     clearStravaAuth();
     onDisconnected();
     onClose();
@@ -91,8 +164,8 @@ export const StravaConnectModal: React.FC<Props> = ({
               <KeyRound className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">Strava-Verbindung &amp; Einstellungen</h3>
-              <p className="text-xs text-slate-400">Direkter Abruf deiner Rennrad- &amp; Zwift-Daten</p>
+              <h3 className="text-base font-bold text-white">Strava-Verbindung &amp; Cloud-Tresor</h3>
+              <p className="text-xs text-slate-400">Dauerhaft gespeichert · synchronisierbar Mac ↔ iPhone</p>
             </div>
           </div>
           <button
@@ -109,7 +182,7 @@ export const StravaConnectModal: React.FC<Props> = ({
             <div className="flex items-center gap-2 text-emerald-200">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>
-                Verbunden als <strong>{auth.athleteName || 'Strava-Athlet'}</strong>
+                Dauerhaft verbunden als <strong>{auth.athleteName || 'Strava-Athlet'}</strong> (auto-Refresh aktiv)
               </span>
             </div>
             <button
@@ -123,7 +196,64 @@ export const StravaConnectModal: React.FC<Props> = ({
           </div>
         )}
 
+        {/* Geräteübergreifender Cloud-Tresor (AES-256-GCM + Firestore) */}
+        <div className="rounded-2xl border border-cyan-400/25 bg-cyan-500/[0.07] p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Cloud className="h-4 w-4 text-cyan-300" />
+            <div className="text-xs font-semibold text-white">
+              Geräteübergreifend synchronisieren (Mac ↔ iPhone)
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-300 leading-relaxed">
+            Speichert deine Strava-Verknüpfung <strong>AES-256-verschlüsselt</strong> in deinem
+            Sync-Konto (<code className="text-cyan-200">strava-sync@vjbackhaus.de</code>). Einmal auf
+            dem Mac sichern – auf dem iPhone genügt das Sync-Passwort ohne erneute Strava-Anmeldung.
+          </p>
+          <input
+            type="password"
+            value={syncPassword}
+            onChange={(e) => setSyncPassword(e.target.value)}
+            placeholder="Cloud-Sync-Passwort (wie bei Analytics)"
+            className="input-field"
+          />
+          <div className="flex flex-wrap gap-2">
+            {auth && (
+              <button
+                type="button"
+                disabled={cloudBusy}
+                onClick={handleCloudSave}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500/25 border border-cyan-400/40 px-3 py-2 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/35 disabled:opacity-50"
+              >
+                <CloudUpload className="h-3.5 w-3.5" />
+                {cloudBusy ? 'Speichere …' : 'In Cloud sichern'}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={cloudBusy}
+              onClick={handleCloudLoad}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-50"
+            >
+              <CloudDownload className="h-3.5 w-3.5" />
+              {cloudBusy ? 'Lade …' : 'Aus Cloud laden'}
+            </button>
+          </div>
+          {cloudMsg && (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs ${
+                cloudMsg.ok
+                  ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  : 'border border-rose-500/30 bg-rose-500/10 text-rose-200'
+              }`}
+            >
+              {cloudMsg.text}
+            </div>
+          )}
+        </div>
+
+        {/* Direkte Strava OAuth-Anmeldung */}
         <form onSubmit={handleConnect} className="space-y-3">
+          <div className="eyebrow text-slate-300">Erstmalig mit Strava verbinden</div>
           <label className="block space-y-1">
             <span className="eyebrow">Strava Client ID</span>
             <input
@@ -145,10 +275,8 @@ export const StravaConnectModal: React.FC<Props> = ({
             />
           </label>
           <p className="text-[11px] text-slate-400">
-            Hinweis: Die Anmeldung nutzt automatisch die bereits registrierte Strava-Callback-Domain{' '}
-            <code className="text-slate-200">analytics.vjbackhaus.de</code> als sicheres Relay zurück zu{' '}
-            <code className="text-slate-200">zwift.vjbackhaus.de</code>. Das Secret wird ausschließlich
-            lokal im Browser gespeichert.
+            Hinweis: Auf diesem Gerät bleibt die Verbindung dauerhaft im Browser gespeichert und
+            erneuert abgelaufene Tokens automatisch im Hintergrund.
           </p>
 
           {error && (

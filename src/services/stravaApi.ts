@@ -1,4 +1,5 @@
 import { StravaActivity } from '../types/chronik';
+import { getCloudSyncPassword, pushStravaAuthToCloud } from './cloudAuthSync';
 
 export interface StravaAuthConfig {
   clientId: string;
@@ -55,10 +56,18 @@ export function getStoredStravaConfig(): StravaAuthConfig | null {
   }
 }
 
-export function saveStravaConfig(config: StravaAuthConfig): void {
+export function saveStravaConfig(config: StravaAuthConfig, skipCloudPush = false): void {
+  const raw = JSON.stringify(config);
   try {
-    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(config));
+    localStorage.setItem(AUTH_STORAGE_KEY, raw);
+    // Auf freizeit.vjbackhaus.de auch im Board-Tresor spiegeln, damit alle Board-Apps verbunden bleiben
+    if (typeof window !== 'undefined' && window.location.hostname === 'freizeit.vjbackhaus.de') {
+      localStorage.setItem('board_vault_strava_pulse_auth', raw);
+    }
   } catch {}
+  if (!skipCloudPush && getCloudSyncPassword()) {
+    void pushStravaAuthToCloud(config);
+  }
 }
 
 export function clearStravaAuth(): void {

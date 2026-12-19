@@ -20,8 +20,10 @@ import {
   getStoredStravaConfig,
   getStoredTempCredentials,
   saveStoredActivities,
+  saveStravaConfig,
   StravaAuthConfig,
 } from './services/stravaApi';
+import { getCloudSyncPassword, pullStravaAuthFromCloud } from './services/cloudAuthSync';
 import { EnrichedRide, FilterState, StravaActivity } from './types/chronik';
 import {
   applyFilters,
@@ -128,12 +130,22 @@ export default function App() {
       .finally(() => setSyncing(false));
   }, []);
 
-  // Auto-Sync beim Öffnen, falls verbunden und letzter Sync > 5 min zurückliegt
+  // Auto-Sync beim Öffnen: falls lokal noch nicht verbunden aber Cloud-Sync-Passwort da ist -> automatisch laden
   useEffect(() => {
-    if (!auth) return;
-    const ts = getLastSyncTimestamp();
-    if (!ts || Date.now() - ts > 5 * 60_000) {
-      syncFromStrava();
+    if (auth) {
+      const ts = getLastSyncTimestamp();
+      if (!ts || Date.now() - ts > 5 * 60_000) {
+        syncFromStrava();
+      }
+      return;
+    }
+    if (getCloudSyncPassword()) {
+      pullStravaAuthFromCloud().then((res) => {
+        if (res.status === 'ok') {
+          saveStravaConfig(res.config, true);
+          setAuth(res.config);
+        }
+      });
     }
   }, [auth, syncFromStrava]);
 
@@ -195,7 +207,7 @@ export default function App() {
               </a>
             )}
             <img
-              src="./apple-touch-icon.png?v=1.0.3"
+              src="./apple-touch-icon.png?v=1.0.4"
               alt="Rennrad-Chronik Icon"
               className="h-10 w-10 shrink-0 rounded-2xl border border-white/10 shadow-lg shadow-strava-500/20 object-cover"
             />
@@ -369,6 +381,11 @@ export default function App() {
           setRawActivities(acts);
           setIsDemoMode(false);
           setLastSyncAt(Date.now());
+        }}
+        onCloudAuthLoaded={(cfg) => {
+          setAuth(cfg);
+          setConnectOpen(false);
+          setTimeout(() => syncFromStrava(), 100);
         }}
         onDisconnected={() => {
           setAuth(null);
