@@ -3,7 +3,7 @@ import {
   Activity,
   Award,
   BarChart3,
-  Bike,
+  ChevronLeft,
   Link2,
   List,
   RefreshCw,
@@ -159,14 +159,43 @@ export default function App() {
     { key: 'table', label: 'Fahrten-Chronik', icon: <List className="h-4 w-4" /> },
   ];
 
+  const isInsideFreizeitBoard =
+    typeof window !== 'undefined' &&
+    (window.location.pathname.includes('/rennrad-chronik') || window.self !== window.top);
+
+  const handleBackToFreizeit = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (window.self !== window.top) {
+      e.preventDefault();
+      try {
+        const targetOrigin = window.location.pathname.includes('/rennrad-chronik')
+          ? window.location.origin
+          : 'https://freizeit.vjbackhaus.de';
+        window.parent.postMessage({ type: 'board-close-cockpit' }, targetOrigin);
+      } catch {
+        window.top?.location.assign('../');
+      }
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col">
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-ink-950/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            {isInsideFreizeitBoard && (
+              <a
+                href="../"
+                onClick={handleBackToFreizeit}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-white/30 hover:bg-white/[0.12] hover:text-white"
+                title="Zurück zum Freizeit-Board"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                <span>Freizeit</span>
+              </a>
+            )}
             <img
-              src="/apple-touch-icon.png?v=1.0.1"
+              src="./apple-touch-icon.png?v=1.0.3"
               alt="Rennrad-Chronik Icon"
               className="h-10 w-10 shrink-0 rounded-2xl border border-white/10 shadow-lg shadow-strava-500/20 object-cover"
             />

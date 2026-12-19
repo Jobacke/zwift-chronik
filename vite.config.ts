@@ -29,6 +29,7 @@ function versionFile() {
 }
 
 export default defineConfig(({ command }) => ({
+  base: './',
   plugins: [react(), versionFile()],
   define: {
     __APP_BUILD_ID__: JSON.stringify(command === 'build' ? BUILD_ID : 'dev'),

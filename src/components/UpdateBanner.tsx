@@ -34,7 +34,7 @@ export const UpdateBanner: React.FC = () => {
       if (!force && now - lastCheck < MIN_GAP) return;
       lastCheck = now;
       try {
-        const r = await fetch(`/version.json?t=${now}`, { cache: 'no-store' });
+        const r = await fetch(`./version.json?t=${now}`, { cache: 'no-store' });
         if (!r.ok) return;
         const info = await r.json();
         if (!cancelled && info?.build && info.build !== CURRENT_BUILD) {

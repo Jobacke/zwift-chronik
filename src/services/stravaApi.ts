@@ -37,9 +37,18 @@ export function isCyclingActivity(act: StravaActivity): boolean {
 export function getStoredStravaConfig(): StravaAuthConfig | null {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.accessToken) return parsed;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.accessToken) return parsed;
+    }
+    // Same-Origin auf freizeit.vjbackhaus.de: Strava-Token direkt aus dem Freizeit-Board-Tresor übernehmen!
+    const vaultRaw = localStorage.getItem('board_vault_strava_pulse_auth');
+    if (vaultRaw) {
+      const vaultParsed = JSON.parse(vaultRaw);
+      if (vaultParsed && vaultParsed.accessToken) {
+        return vaultParsed;
+      }
+    }
     return null;
   } catch {
     return null;
@@ -114,12 +123,19 @@ export function startStravaOAuth(clientId: string, clientSecret: string): void {
       .join('');
     localStorage.setItem(OAUTH_NONCE_KEY, nonce);
     // Strava erlaubt pro API-App nur eine Callback-Domain (analytics.vjbackhaus.de).
-    // Auf zwift.vjbackhaus.de nutzen wir daher analytics.vjbackhaus.de als Relay mit state="zwift.<nonce>".
-    const isProductionZwift = window.location.hostname === 'zwift.vjbackhaus.de';
-    const redirectUri = isProductionZwift
-      ? 'https://analytics.vjbackhaus.de/'
-      : window.location.origin + window.location.pathname;
-    const state = isProductionZwift ? `zwift.${nonce}` : nonce;
+    // Auf zwift.vjbackhaus.de und freizeit.vjbackhaus.de/rennrad-chronik nutzen wir analytics.vjbackhaus.de als Relay.
+    const host = window.location.hostname;
+    const isProductionZwift = host === 'zwift.vjbackhaus.de';
+    const isFreizeitSameOrigin = host === 'freizeit.vjbackhaus.de';
+    const redirectUri =
+      isProductionZwift || isFreizeitSameOrigin
+        ? 'https://analytics.vjbackhaus.de/'
+        : window.location.origin + window.location.pathname;
+    const state = isFreizeitSameOrigin
+      ? `freizeit_chronik.${nonce}`
+      : isProductionZwift
+        ? `zwift.${nonce}`
+        : nonce;
     const url = `https://www.strava.com/oauth/authorize?client_id=${encodeURIComponent(
       cid
     )}&response_type=code&redirect_uri=${encodeURIComponent(
@@ -135,7 +151,7 @@ export function consumeOAuthNonce(state: string | null): boolean {
   try {
     const expected = localStorage.getItem(OAUTH_NONCE_KEY);
     localStorage.removeItem(OAUTH_NONCE_KEY);
-    const normalized = String(state || '').replace(/^zwift\./, '');
+    const normalized = String(state || '').replace(/^(zwift|freizeit_chronik)\./, '');
     return Boolean(normalized && expected && normalized === expected);
   } catch {
     return false;
