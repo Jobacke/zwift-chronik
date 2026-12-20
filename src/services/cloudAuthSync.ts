@@ -1,4 +1,5 @@
 import { StravaAuthConfig } from './stravaApi';
+import { ActivityEquipmentRecord } from '../utils/equipmentChronik';
 
 const FIREBASE_API_KEY = 'AIzaSyBntKv5YUjvoDDXsuBxQmzPFRqX99KMbxo';
 const FIREBASE_PROJECT_ID = 'schichttagebuch-da2c3';
@@ -195,5 +196,37 @@ export async function deleteStravaAuthFromCloud(): Promise<boolean> {
     return res.ok || res.status === 404;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Liest optionale individuelle Bike-Komponenten-Zuordnungen aus dem gemeinsamen Analytics-Cloud-Dokument
+ * (users/{uid}/data/strava_analytics), falls Cloud-Sync aktiv ist.
+ */
+export async function pullAnalyticsEquipmentFromCloud(): Promise<Record<string, ActivityEquipmentRecord> | null> {
+  const password = getCloudSyncPassword().trim();
+  if (!password) return null;
+  const fb = await getFirebaseAuth(password);
+  if (!fb) return null;
+
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/users/${fb.uid}/data/strava_analytics`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${fb.idToken}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const doc = await res.json();
+    const rawJson = doc?.fields?.payload?.stringValue;
+    if (!rawJson) return null;
+    const parsed = JSON.parse(rawJson) as {
+      activityEquipment?: Record<string, ActivityEquipmentRecord>;
+    };
+    if (parsed?.activityEquipment && typeof parsed.activityEquipment === 'object') {
+      return parsed.activityEquipment;
+    }
+    return null;
+  } catch {
+    return null;
   }
 }

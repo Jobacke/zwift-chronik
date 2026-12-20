@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Sliders,
   Smartphone,
+  Wrench,
 } from 'lucide-react';
 import { APP_CNAME, APP_NAME, APP_VERSION } from './version';
 import { DEMO_RIDES } from './data/demoRides';
@@ -29,7 +30,12 @@ import {
   saveStravaConfig,
   StravaAuthConfig,
 } from './services/stravaApi';
-import { getCloudSyncPassword, pullStravaAuthFromCloud } from './services/cloudAuthSync';
+import { getCloudSyncPassword, pullAnalyticsEquipmentFromCloud, pullStravaAuthFromCloud } from './services/cloudAuthSync';
+import {
+  ActivityEquipmentRecord,
+  loadCachedAnalyticsEquipment,
+  saveCachedAnalyticsEquipment,
+} from './utils/equipmentChronik';
 import { EnrichedRide, FilterState, StravaActivity } from './types/chronik';
 import {
   applyFilters,
@@ -46,8 +52,9 @@ import { RidesChronikTable } from './components/RidesChronikTable';
 import { RideDetailModal } from './components/RideDetailModal';
 import { StravaConnectModal } from './components/StravaConnectModal';
 import { UpdateBanner } from './components/UpdateBanner';
+import { EquipmentChronikView } from './components/EquipmentChronikView';
 
-type TabKey = 'overview' | 'explorer' | 'records' | 'table';
+type TabKey = 'overview' | 'explorer' | 'records' | 'equipment' | 'table';
 
 const WEIGHT_STORAGE_KEY = 'zwift_chronik_weight_kg';
 
@@ -81,6 +88,24 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(() => getLastSyncTimestamp());
+  const [equipmentOverrides, setEquipmentOverrides] = useState<Record<string, ActivityEquipmentRecord>>(() =>
+    loadCachedAnalyticsEquipment()
+  );
+
+  // Optionale individuelle Komponenten-Zuordnungen aus Analytics Cloud-Sync übernehmen
+  useEffect(() => {
+    if (!getCloudSyncPassword()) return;
+    let cancelled = false;
+    pullAnalyticsEquipmentFromCloud().then((remote) => {
+      if (!cancelled && remote && Object.keys(remote).length > 0) {
+        saveCachedAnalyticsEquipment(remote);
+        setEquipmentOverrides(remote);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [auth]);
 
   const handleWeightChange = (kg: number) => {
     setWeightKg(kg);
@@ -261,6 +286,7 @@ export default function App() {
     { key: 'overview', label: 'Übersicht & Perioden', mobileLabel: 'Übersicht', icon: <BarChart3 className="h-4 w-4 shrink-0" /> },
     { key: 'explorer', label: 'Parameter & Muster', mobileLabel: 'Parameter', icon: <Sliders className="h-4 w-4 shrink-0" /> },
     { key: 'records', label: 'Bestwerte & Vergleich', mobileLabel: 'Bestwerte', icon: <Award className="h-4 w-4 shrink-0" /> },
+    { key: 'equipment', label: 'Komponenten-Chronik', mobileLabel: 'Komponenten', icon: <Wrench className="h-4 w-4 shrink-0" /> },
     { key: 'table', label: 'Fahrten-Chronik', mobileLabel: 'Chronik', icon: <List className="h-4 w-4 shrink-0" /> },
   ];
 
@@ -482,6 +508,15 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'equipment' && (
+          <EquipmentChronikView
+            rides={filteredRides}
+            allRides={enrichedRides}
+            equipmentOverrides={equipmentOverrides}
+            onSelectRide={setSelectedRide}
+          />
+        )}
+
         {activeTab === 'table' && (
           <RidesChronikTable rides={filteredRides} onSelectRide={setSelectedRide} />
         )}
@@ -515,7 +550,11 @@ export default function App() {
       </footer>
 
       {/* Modals */}
-      <RideDetailModal ride={selectedRide} onClose={() => setSelectedRide(null)} />
+      <RideDetailModal
+        ride={selectedRide}
+        equipmentOverrides={equipmentOverrides}
+        onClose={() => setSelectedRide(null)}
+      />
       <StravaConnectModal
         open={connectOpen}
         onClose={() => {

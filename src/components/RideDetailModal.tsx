@@ -1,17 +1,24 @@
 import React from 'react';
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink, Wrench, X } from 'lucide-react';
 import { EnrichedRide } from '../types/chronik';
 import { fmtDec1, fmtDec2, fmtDuration, fmtInt } from '../utils/chronikMath';
+import {
+  ActivityEquipmentRecord,
+  getRideEquipmentBadges,
+  resolveRideEquipment,
+} from '../utils/equipmentChronik';
 
 interface Props {
   ride: EnrichedRide | null;
+  equipmentOverrides?: Record<string, ActivityEquipmentRecord>;
   onClose: () => void;
 }
 
-export const RideDetailModal: React.FC<Props> = ({ ride, onClose }) => {
+export const RideDetailModal: React.FC<Props> = ({ ride, equipmentOverrides, onClose }) => {
   if (!ride) return null;
 
   const isDemo = Number(ride.id) >= 900100 && Number(ride.id) <= 900200;
+  const equipmentBadges = getRideEquipmentBadges(resolveRideEquipment(ride, equipmentOverrides));
 
   const groups: { title: string; items: { label: string; value: string; badge: 'M' | 'B' }[] }[] = [
     {
@@ -200,6 +207,28 @@ export const RideDetailModal: React.FC<Props> = ({ ride, onClose }) => {
             </div>
           ))}
         </div>
+
+        {equipmentBadges.length > 0 && (
+          <div className="surface-muted p-4 space-y-2.5">
+            <div className="flex items-center gap-1.5">
+              <Wrench className="h-3.5 w-3.5 text-strava-400" />
+              <h4 className="eyebrow text-slate-300">Eingesetzte Bike-Komponenten</h4>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {equipmentBadges.map((b) => (
+                <div
+                  key={b.key}
+                  className="rounded-xl border border-white/[0.08] bg-black/30 px-2.5 py-1.5 text-xs"
+                >
+                  <span className="block text-[10px]" style={{ color: b.color }}>
+                    {b.label}
+                  </span>
+                  <span className="font-semibold text-white">{b.value}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="flex items-center justify-between border-t border-white/[0.08] pt-4 text-xs text-slate-400">
           <span>[M] = Strava-Messwert · [B] = Exakt berechnete Kennzahl</span>
