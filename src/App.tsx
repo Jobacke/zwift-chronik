@@ -3,11 +3,14 @@ import {
   Activity,
   Award,
   BarChart3,
+  Check,
   ChevronLeft,
+  Copy,
   Link2,
   List,
   RefreshCw,
   Sliders,
+  Smartphone,
 } from 'lucide-react';
 import { APP_CNAME, APP_NAME, APP_VERSION } from './version';
 import { DEMO_RIDES } from './data/demoRides';
@@ -19,6 +22,9 @@ import {
   getStoredActivities,
   getStoredStravaConfig,
   getStoredTempCredentials,
+  isStandalonePWA,
+  parseOAuthState,
+  restoreStravaConfigFromBackup,
   saveStoredActivities,
   saveStravaConfig,
   StravaAuthConfig,
@@ -68,6 +74,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [selectedRide, setSelectedRide] = useState<EnrichedRide | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
+  const [pendingCode, setPendingCode] = useState<string | null>(null);
+  const [pendingHint, setPendingHint] = useState<string | null>(null);
+  const [handoffCode, setHandoffCode] = useState<string | null>(null);
+  const [handoffCopied, setHandoffCopied] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(() => getLastSyncTimestamp());
@@ -94,22 +104,49 @@ export default function App() {
     }
   }, []);
 
-  // Strava OAuth Callback verarbeiten
+  // Strava OAuth Callback & Safari→App-Übergabe verarbeiten
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code');
+    const oauthError = params.get('error');
     const state = params.get('state');
+    if (oauthError) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      setSyncError('Strava-Freigabe wurde abgebrochen oder verweigert.');
+      return;
+    }
     if (!code) return;
 
     window.history.replaceState({}, document.title, window.location.pathname);
-    if (!consumeOAuthNonce(state)) {
-      setSyncError('OAuth-Rücksprung konnte nicht verifiziert werden. Bitte erneut verbinden.');
+    const { isAppMode } = parseOAuthState(state);
+
+    // Wenn die Anmeldung aus der installierten iPhone-/Mac-Web-App gestartet wurde,
+    // aber der Rücksprung in Safari landet → Code NICHT in Safari verbrennen, sondern für die App anzeigen!
+    if (isAppMode && !isStandalonePWA()) {
+      setHandoffCode(code);
+      setHandoffCopied(false);
       return;
     }
 
+    const nonceOk = consumeOAuthNonce(state);
     const { clientId, clientSecret } = getStoredTempCredentials();
+
+    if (!nonceOk) {
+      // Statt den Code wegzuwerfen: im Verbindungs-Dialog vorausgefüllt anbieten (hilft bei Safari/PWA-Wechsel)
+      setPendingCode(code);
+      setPendingHint(
+        'Strava-Freigabecode empfangen. Falls du aus der Freizeit-Dashboard App kommst, kopiere diesen Code in die App – oder klicke unten auf „Einlösen“.'
+      );
+      setConnectOpen(true);
+      return;
+    }
+
     if (!clientSecret) {
-      setSyncError('Kein Client Secret gespeichert. Bitte Strava-Verbindung öffnen.');
+      setPendingCode(code);
+      setPendingHint(
+        'Strava-Freigabecode empfangen, aber in diesem Browser ist dein Client Secret noch nicht gespeichert. Bitte Secret eintragen und unten auf „Einlösen“ tippen.'
+      );
+      setConnectOpen(true);
       return;
     }
 
@@ -130,6 +167,43 @@ export default function App() {
       .finally(() => setSyncing(false));
   }, []);
 
+  // Backup-Wiederherstellung (IndexedDB + Freizeit-Board Parent-Tresor), falls localStorage leer ist
+  useEffect(() => {
+    if (auth) return;
+    let cancelled = false;
+    restoreStravaConfigFromBackup().then((restored) => {
+      if (!cancelled && restored) {
+        setAuth(restored);
+      }
+    });
+
+    if (typeof window !== 'undefined' && window.self !== window.top) {
+      const onMessage = (ev: MessageEvent) => {
+        if (ev.source !== window.parent) return;
+        if (ev.data?.type === 'board-storage-value' && ev.data?.key === 'strava_pulse_auth' && ev.data?.value) {
+          try {
+            const parsed = JSON.parse(ev.data.value) as StravaAuthConfig;
+            if (parsed && parsed.accessToken) {
+              saveStravaConfig(parsed, true);
+              if (!cancelled) setAuth(parsed);
+            }
+          } catch {}
+        }
+      };
+      window.addEventListener('message', onMessage);
+      try {
+        window.parent.postMessage({ type: 'board-storage-get', key: 'strava_pulse_auth' }, '*');
+      } catch {}
+      return () => {
+        cancelled = true;
+        window.removeEventListener('message', onMessage);
+      };
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [auth]);
+
   // Auto-Sync beim Öffnen: falls lokal noch nicht verbunden aber Cloud-Sync-Passwort da ist -> automatisch laden
   useEffect(() => {
     if (auth) {
@@ -148,6 +222,25 @@ export default function App() {
       });
     }
   }, [auth, syncFromStrava]);
+
+  // Beim Zurückkehren in die App prüfen, ob der Board-Tresor ein neueres Token hat
+  useEffect(() => {
+    const onResume = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const latest = getStoredStravaConfig();
+      if (latest && (!auth || latest.accessToken !== auth.accessToken)) {
+        setAuth(latest);
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+    window.addEventListener('pageshow', onResume);
+    return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+      window.removeEventListener('pageshow', onResume);
+    };
+  }, [auth]);
 
   const enrichedRides = useMemo(
     () => enrichActivities(rawActivities, weightKg),
@@ -257,7 +350,7 @@ export default function App() {
                 </a>
               )}
               <img
-                src="./apple-touch-icon.png?v=1.0.5"
+                src="./apple-touch-icon.png?v=1.0.6"
                 alt="Rennrad-Chronik Icon"
                 className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-xl sm:rounded-2xl border border-white/10 shadow-lg shadow-strava-500/20 object-cover"
               />
@@ -425,10 +518,16 @@ export default function App() {
       <RideDetailModal ride={selectedRide} onClose={() => setSelectedRide(null)} />
       <StravaConnectModal
         open={connectOpen}
-        onClose={() => setConnectOpen(false)}
+        onClose={() => {
+          setConnectOpen(false);
+          setPendingCode(null);
+          setPendingHint(null);
+        }}
         auth={auth}
         weightKg={weightKg}
         onWeightChange={handleWeightChange}
+        initialCode={pendingCode}
+        initialHint={pendingHint}
         onImportActivities={(acts) => {
           saveStoredActivities(acts);
           setRawActivities(acts);
@@ -437,6 +536,8 @@ export default function App() {
         }}
         onCloudAuthLoaded={(cfg) => {
           setAuth(cfg);
+          setPendingCode(null);
+          setPendingHint(null);
           setConnectOpen(false);
           setTimeout(() => syncFromStrava(), 100);
         }}
@@ -447,6 +548,68 @@ export default function App() {
           setLastSyncAt(null);
         }}
       />
+
+      {/* Safari -> Freizeit-Dashboard Web-App Übergabe-Dialog */}
+      {handoffCode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+          <div className="w-full max-w-md rounded-3xl border border-amber-400/30 bg-ink-900/95 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-300">
+                <Smartphone className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white">Strava-Freigabe an App übergeben</h3>
+                <p className="text-xs text-slate-400">Einmalig für dauerhafte Anmeldung in der Web-App</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Strava hat die Freigabe im <strong>Safari-Fenster</strong> geöffnet (getrennter Speicher).
+              Kopiere diesen einmaligen Freigabecode, wechsle zurück ins <strong>Freizeit-Dashboard → Rennrad-Chronik</strong>{' '}
+              und tippe dort auf <strong>„Aus Zwischenablage einfügen &amp; dauerhaft verbinden“</strong>.
+            </p>
+            <div className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 font-mono text-xs text-amber-200 break-all select-all">
+              {handoffCode}
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(handoffCode);
+                  setHandoffCopied(true);
+                } catch {
+                  setHandoffCopied(false);
+                }
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-strava-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-strava-500/20 hover:bg-strava-400"
+            >
+              {handoffCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {handoffCopied ? 'Kopiert! Jetzt zurück zur App wechseln' : 'Freigabecode kopieren'}
+            </button>
+            <div className="flex items-center justify-between pt-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  const code = handoffCode;
+                  setHandoffCode(null);
+                  setPendingCode(code);
+                  setPendingHint(null);
+                  setConnectOpen(true);
+                }}
+                className="text-slate-300 hover:text-white underline underline-offset-2"
+              >
+                Oder direkt hier in Safari verbinden
+              </button>
+              <button
+                type="button"
+                onClick={() => setHandoffCode(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                Schließen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <UpdateBanner />
     </div>
   );
