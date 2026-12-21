@@ -378,6 +378,25 @@ export function consumeOAuthNonce(state: string | null): boolean {
   }
 }
 
+async function fetchWithRetry(url: string, init?: RequestInit, retries = 2): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fetch(url, { cache: 'no-store', ...init });
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+      }
+    }
+  }
+  const msg = lastErr instanceof Error ? lastErr.message : String(lastErr || '');
+  if (/load failed|failed to fetch|network/i.test(msg)) {
+    throw new Error('Verbindung zu Strava kurz unterbrochen (Netzwerk/WebKit). Bitte erneut auf „Sync“ tippen.');
+  }
+  throw lastErr;
+}
+
 async function readStravaError(res: Response): Promise<string> {
   try {
     const body = await res.json();
@@ -392,7 +411,7 @@ export async function exchangeOAuthCode(
   clientSecret: string,
   code: string
 ): Promise<StravaAuthConfig> {
-  const res = await fetch('https://www.strava.com/oauth/token', {
+  const res = await fetchWithRetry('https://www.strava.com/oauth/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -421,7 +440,7 @@ export async function exchangeOAuthCode(
 }
 
 async function performTokenRefresh(cfg: StravaAuthConfig): Promise<StravaAuthConfig> {
-  const res = await fetch('https://www.strava.com/oauth/token', {
+  const res = await fetchWithRetry('https://www.strava.com/oauth/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -506,12 +525,18 @@ export async function fetchStravaCyclingActivities(maxActivities = 1200): Promis
   let page = 1;
 
   while (collected.length < maxActivities) {
-    const res = await fetch(
-      `https://www.strava.com/api/v3/athlete/activities?page=${page}&per_page=${perPage}`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      }
-    );
+    let res: Response;
+    try {
+      res = await fetchWithRetry(
+        `https://www.strava.com/api/v3/athlete/activities?page=${page}&per_page=${perPage}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+    } catch (err) {
+      if (collected.length > 0) break;
+      throw err;
+    }
 
     if (res.status === 401 && !retried) {
       retried = true;
