@@ -445,8 +445,8 @@ export default function App() {
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-5 sm:px-6">
-        {/* Demo-Hinweis oder Fehlerbanner */}
-        {isDemoMode && (
+        {/* Demo-Hinweis nur anzeigen, solange weder verbunden noch synchronisiert wird */}
+        {isDemoMode && !auth && !syncing && (
           <div className="flex flex-col gap-2 rounded-2xl border border-cyan-400/25 bg-cyan-500/10 px-4 py-3 text-xs text-cyan-100 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 shrink-0 text-cyan-300" />
