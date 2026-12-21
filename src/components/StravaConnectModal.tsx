@@ -374,7 +374,7 @@ export const StravaConnectModal: React.FC<Props> = ({
         </form>
 
         {/* Safari -> App Übergabe (für iPhone Home-Screen / macOS Web-App) */}
-        {!auth && (
+        {(!auth || Boolean(initialCode)) && (
           <div className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.07] p-4 space-y-3">
             <button
               type="button"

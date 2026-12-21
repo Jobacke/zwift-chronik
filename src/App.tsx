@@ -143,7 +143,7 @@ export default function App() {
     if (!code) return;
 
     window.history.replaceState({}, document.title, window.location.pathname);
-    const { isAppMode } = parseOAuthState(state);
+    const { prefix, isAppMode } = parseOAuthState(state);
 
     // Wenn die Anmeldung aus der installierten iPhone-/Mac-Web-App gestartet wurde,
     // aber der Rücksprung in Safari landet → Code NICHT in Safari verbrennen, sondern für die App anzeigen!
@@ -155,21 +155,27 @@ export default function App() {
 
     const nonceOk = consumeOAuthNonce(state);
     const { clientId, clientSecret } = getStoredTempCredentials();
+    const existingAuth = getStoredStravaConfig();
+    const knownRelayState = prefix === 'freizeit_chronik' || prefix === 'zwift';
 
-    if (!nonceOk) {
-      // Statt den Code wegzuwerfen: im Verbindungs-Dialog vorausgefüllt anbieten (hilft bei Safari/PWA-Wechsel)
+    if (!clientSecret) {
+      if (existingAuth) {
+        // Bereits dauerhaft verbunden → kein störendes Anmeldefenster öffnen
+        return;
+      }
       setPendingCode(code);
       setPendingHint(
-        'Strava-Freigabecode empfangen. Falls du aus der Freizeit-Dashboard App kommst, kopiere diesen Code in die App – oder klicke unten auf „Einlösen“.'
+        'Strava-Freigabecode empfangen, aber in diesem Browser ist dein Client Secret noch nicht gespeichert. Bitte Secret eintragen und unten auf „Einlösen“ tippen.'
       );
       setConnectOpen(true);
       return;
     }
 
-    if (!clientSecret) {
+    if (!nonceOk && !knownRelayState) {
+      if (existingAuth) return;
       setPendingCode(code);
       setPendingHint(
-        'Strava-Freigabecode empfangen, aber in diesem Browser ist dein Client Secret noch nicht gespeichert. Bitte Secret eintragen und unten auf „Einlösen“ tippen.'
+        'Strava-Freigabecode empfangen. Falls du aus der Freizeit-Dashboard App kommst, kopiere diesen Code in die App – oder klicke unten auf „Einlösen“.'
       );
       setConnectOpen(true);
       return;
@@ -179,6 +185,7 @@ export default function App() {
     exchangeOAuthCode(clientId, clientSecret, code)
       .then((cfg) => {
         setAuth(cfg);
+        setConnectOpen(false);
         return fetchStravaCyclingActivities();
       })
       .then((acts) => {
@@ -187,6 +194,10 @@ export default function App() {
         setLastSyncAt(Date.now());
       })
       .catch((err: any) => {
+        // Falls bereits eine gültige Verbindung besteht (z. B. doppeltes Callback-Fenster in Safari Web-App), nicht mit Fehler stören
+        if (getStoredStravaConfig()) {
+          return;
+        }
         setSyncError(err?.message || 'Strava-Anmeldung fehlgeschlagen.');
       })
       .finally(() => setSyncing(false));
